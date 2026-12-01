@@ -301,6 +301,11 @@ async fn dispatch(studio: &Arc<Studio>, req: Request) -> Result<Response> {
             .map_err(|err| error(409, err.to_string()))?;
         return Ok(respond(StatusCode::ACCEPTED, studio.models.status()));
     }
+    if method == Method::DELETE && let Some(id) = path.strip_prefix("/api/models/") {
+        let model = studio.models.model(id).ok_or_else(|| error(404, "Model not found."))?;
+        studio.models.remove(&model).map_err(|err| error(409, err.to_string()))?;
+        return ok(studio.models.status());
+    }
     if path == "/api/recordings" || path.starts_with("/api/recordings/") {
         return recordings::route(studio, req, &path).await;
     }
@@ -639,6 +644,7 @@ impl Studio {
     }
 
     async fn transcribe(&self, id: &str, model_id: &str) -> Result<Value> {
+        let _model_lock = self.models.lock_for_transcription().map_err(|err| error(409, err.to_string()))?;
         let model = self
             .models
             .model(model_id)

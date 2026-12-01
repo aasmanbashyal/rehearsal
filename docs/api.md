@@ -2,6 +2,10 @@
 
 Both the desktop WebView and browser mode use `desktop-rust/src/server.rs`. `scripts/start.js` only builds, watches, and launches Rust. Browser mode uses the `full-media` feature for FFmpeg imports and background replacement. Compact desktop builds retain their existing platform codec support. The API rejects mutation requests from other origins and only listens on loopback in server mode.
 
+## Transcription models
+
+`DELETE /api/models/:id` removes the model download and returns the updated model status. Retrying an already removed model is safe. The endpoint returns 409 while a download or transcription holds the model files.
+
 ## Sessions
 
 The local `/api/credentials/openai` endpoint accepts `PUT` with a `key` to save or replace the profile's OS credential and `DELETE` to remove it. `GET` and successful mutations return only the boolean fields `saved`, `available`, and `environment`. The backend retrieves the saved credential when sending a review to OpenAI.

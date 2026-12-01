@@ -1,5 +1,5 @@
 import { editSessionTags, libraryParams, libraryReturnRoute, libraryRoute, sessionMetadataHTML } from './library.js';
-import { $, button, copyText, dialog, downloadFile, escape, fileStem, icon, notifyError, plain, toast } from './ui.js';
+import { $, button, copyText, dialog, downloadFile, escape, fileStem, formatStorage, icon, notifyError, plain, toast } from './ui.js';
 import { state, upsert } from './state.js';
 import { captureModes, captureOpen } from './capture-options.js';
 import { drawPreparation, drawnTopics, matchingTopics, promptIndex, resetPreparation, savePreparationDuration, selectTopic, togglePreparation } from './topics.js';
@@ -11,7 +11,7 @@ import { prefs, replacePreferences, savePrefs } from './preferences.js';
 import { maxBackupBytes, parsePreferencesBackup, serializePreferencesBackup } from './preferences-backup.js';
 import { collectPracticeItems, countScriptWords, scriptMaxWords } from './script-review.js';
 import { api } from './api.js';
-import { copyFeedback, copyLibraryFeedback, copyLibraryPrompt, copyPrompt, generateLibraryFeedback, openLibraryFeedback, promptDefault, sendFeedback } from './feedback.js';
+import { copyFeedback, copyLibraryFeedback, copyLibraryPrompt, copyPrompt, generateLibraryFeedback, openLibraryFeedback, promptDefault, sendFeedback, setLibraryFeedbackFocus } from './feedback.js';
 import { accentOptions, accentPreference, applyAppearance, themeOptions } from './appearance.js';
 import { importTopics, loadKeyStatus, removeSavedKey, saveFeedbackSettings, showSettingsFields } from './settings.js';
 
@@ -249,6 +249,27 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
         notifyError(error);
       }
     },
+    'remove-model':b=>{
+      const model = state.app.models.find(model => model.id === b.dataset.id && model.installed);
+      if (!model) return;
+      dialog('Remove downloaded model?', `<p class="info">Remove ${escape(model.name)} to free ${formatStorage(model.size)}. You can download it again from Transcription settings.</p>
+        <div class="dialog-actions">${button(null, 'Cancel', 'close', 'secondary')}${button('trash', 'Remove model', 'confirm-remove-model', 'danger', `data-id="${escape(model.id)}"`)}</div>`);
+    },
+    'confirm-remove-model':async b=>{
+      b.disabled = true;
+      try {
+        const result = await api(`/models/${encodeURIComponent(b.dataset.id)}`, { method:'DELETE' });
+        if (b.isConnected) $('#dialog').close();
+        applyModelState(result);
+        if (b.isConnected && !$('#dialog').open) {
+          document.querySelector(`[data-action="install"][data-id="${CSS.escape(b.dataset.id)}"]`)?.focus({preventScroll:true});
+        }
+        toast('Model removed.');
+      } catch (error) {
+        b.disabled = false;
+        notifyError(error);
+      }
+    },
     'copy-prompt':copyPrompt,
     'copy-feedback':copyFeedback,
     'send-feedback':()=>sendFeedback(),
@@ -377,6 +398,7 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
       document.getElementById(el.id).focus({ preventScroll:true });
     }
     if(el.id==='provider') showSettingsFields();
+    if(el.id==='library-feedback-focus') setLibraryFeedbackFocus(el.value);
     if(el.id==='export' && el.value) {exportTranscript(el.value);el.value='';}
     if (el.id === 'target' || el.id === 'default-target') { prefs.targetSeconds = Number(el.value); savePrefs(); }
     if (el.id === 'default-prep' && el.reportValidity()) { prefs.prepSeconds = el.valueAsNumber; savePrefs(); }

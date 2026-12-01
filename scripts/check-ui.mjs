@@ -387,18 +387,21 @@ try {
   await button('Edit tags'); await page.getByLabel('Tags', { exact:true }).fill('UI check, Presentation');
   await button('Save tags');
   await page.getByRole('link', { name:'Show this take on the calendar' }).click();
-  await button('Library feedback');
-  const libraryDialog = page.getByRole('dialog', { name:'Library feedback' });
+  await button('Speaking patterns');
+  const libraryDialog = page.getByRole('dialog', { name:'Speaking patterns' });
   await libraryDialog.getByText('Review 1 saved transcript for patterns in your spoken English.').waitFor();
-  const libraryReview = '## Sentence structure\nPut the main point first.\n## Fluency\nReplace “um” with a pause.\n## Grammar\nKeep verbs in the past tense.\n## What to practise\nExplain the project in three sentences.';
+  const focusPicker = libraryDialog.getByLabel('Review focus');
+  assert.equal(await focusPicker.inputValue(), 'common');
+  await focusPicker.selectOption('grammar');
+  const libraryReview = '## Grammar patterns\nKeep verbs in the past tense.\n## Corrected examples\nI tried a different approach.\n## What to practise\nDescribe yesterday in three sentences.';
   await page.evaluate(({ libraryReview, openingTitle }) => {
     const original = window.fetch;
     window.fetch = (url, options) => {
       if (String(url) !== '/api/feedback') return original.call(window, url, options);
       window.fetch = original;
       const body = JSON.parse(options.body);
-      if (body.provider !== 'ollama' || !body.prompt.includes(`${openingTitle} [00:00]\nLast week`)) {
-        throw new Error('Wrong library feedback prompt.');
+      if (body.provider !== 'ollama' || !body.prompt.includes(`${openingTitle} [00:00]\nLast week`) || !body.prompt.includes('## Grammar patterns')) {
+        throw new Error('Wrong Speaking patterns prompt.');
       }
       return Promise.resolve(Response.json({ text:libraryReview }));
     };
@@ -406,6 +409,10 @@ try {
   }, { libraryReview, openingTitle });
   await button('Generate feedback');
   await libraryDialog.getByRole('heading', { name:'What to practise' }).waitFor();
+  await focusPicker.selectOption('structure');
+  assert.equal(await libraryDialog.getByRole('article').count(), 0);
+  await focusPicker.selectOption('grammar');
+  await libraryDialog.getByRole('heading', { name:'Grammar patterns' }).waitFor();
   await button('Copy feedback');
   assert.equal(await page.evaluate(() => window.copiedText), libraryReview);
   await libraryDialog.screenshot({ path:join(output, 'library-feedback.png') });
@@ -418,6 +425,8 @@ try {
 
   await open('Sessions'); await button('List');
   await page.locator('#session-filter').selectOption('type:Voice');
+  assert.ok(await page.locator('.row-icon[title="Voice"]').count() > 0);
+  assert.equal(await page.locator('.session-row-tags').getByText('Voice', { exact:true }).count(), 0);
   const beforeDelete = (await appState()).sessions;
   assert.equal(await page.locator('[data-session-select]').count(), 0);
   assert.equal(await page.getByRole('button', { name:'Select all', exact:true }).count(), 0);
@@ -489,7 +498,9 @@ try {
   assert.equal(await availableModels.getByRole('radio').count(), 0);
   await downloadedModels.getByRole('radio', { name:'Whisper Tiny' }).check();
   assert.equal((await prefs()).asr, 'whisper-tiny');
-  await downloadedModels.getByRole('radio', { name:'Parakeet 110M' }).check();
+  const downloadButton = availableModels.getByRole('button', { name:'Download Parakeet Large' });
+  assert.equal((await downloadButton.textContent()).trim(), '');
+  assert.ok((await downloadButton.boundingBox()).width < 40);
   assert.ok((await downloadedModels.getByRole('listitem').first().boundingBox()).height <= 65);
   if (!desktop) {
     const size = page.viewportSize();
@@ -497,6 +508,24 @@ try {
     assert.ok(await page.locator('#model-options').evaluate(list => list.scrollWidth <= list.clientWidth));
     await page.setViewportSize(size);
   }
+  await button('Remove Whisper Tiny');
+  await button('Cancel');
+  assert.equal(await downloadedModels.getByRole('radio').count(), 2);
+  await page.evaluate(async () => {
+    const { state } = await import('/state.js');
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url) !== '/api/models/whisper-tiny' || options?.method !== 'DELETE') return original.call(window, url, options);
+      window.fetch = original;
+      const models = state.app.models.map(model => model.id === 'whisper-tiny' ? { ...model, installed:false } : model);
+      return Promise.resolve(Response.json({ models, engineReady:true }));
+    };
+  });
+  await button('Remove Whisper Tiny');
+  await button('Remove model');
+  await downloadedModels.getByText('129.0 MiB total', { exact:true }).waitFor();
+  assert.ok(await downloadedModels.getByRole('radio', { name:'Parakeet 110M' }).isChecked());
+  assert.ok(await availableModels.getByRole('button', { name:'Download Whisper Tiny' }).isEnabled());
   await page.reload();
   await section('Cue cards');
   await page.locator('#topics-file').setInputFiles({ name:'topics.csv', mimeType:'text/csv', buffer:Buffer.from('topic\n"Introduce a project, briefly."\nPractice the close\nPractice the close') });

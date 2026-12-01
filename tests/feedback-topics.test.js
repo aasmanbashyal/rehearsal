@@ -29,7 +29,7 @@ test('library feedback uses saved speech and source timestamps across all takes'
     { title:'Empty take', segments:[{ start:0, text:'  ' }] },
     { title:'Bundled example', sample:true, segments:[{ start:0, text:'Example speech.' }] },
   ];
-  const prompt = makeLibraryFeedbackPrompt(sessions);
+  const prompt = makeLibraryFeedbackPrompt(sessions, 'overall');
   expect(prompt).toContain('Morning take [00:03]\nI has an idea.');
   expect(prompt).toContain('Evening take [00:12]\nWe, um, changed the plan.');
   expect(prompt).not.toContain('Empty take');
@@ -41,10 +41,22 @@ test('library feedback uses saved speech and source timestamps across all takes'
   const result = await reviewLibraryTranscripts(sessions, async request => {
     expect(request).toBe(prompt);
     return '## Grammar\nUse “I have” [00:03].';
-  }, message => progress.push(message));
+  }, message => progress.push(message), 'overall');
   expect(progress).toHaveLength(1);
   expect(feedbackContent(result)).toContain('Use “I have” [00:03].');
   expect(feedbackContent(result)).not.toContain('coach-jump');
+});
+
+test('each speaking patterns focus has its own instructions and report headings', () => {
+  const common = makeLibraryFeedbackPrompt([]);
+  const structure = makeLibraryFeedbackPrompt([], 'structure');
+  const grammar = makeLibraryFeedbackPrompt([], 'grammar');
+  expect(common).toContain('## Recurring mistakes');
+  expect(common).toContain('distinguish isolated slips from habits');
+  expect(structure).toContain('## Spoken rewrites');
+  expect(structure).toContain('sentence boundaries, run-ons, fragments');
+  expect(grammar).toContain('## Corrected examples');
+  expect(grammar).toContain('subject–verb agreement');
 });
 
 test('library feedback sends every transcript batch and combines the evidence', async () => {
@@ -55,11 +67,12 @@ test('library feedback sends every transcript batch and combines the evidence', 
   let reduction = false;
   const result = await reviewLibraryTranscripts(sessions, async prompt => {
     expect(prompt.length).toBeLessThan(7000);
+    expect(prompt).toContain('subject–verb agreement');
     if (prompt.startsWith('Collect brief coaching evidence from the saved transcripts')) raw.push(prompt);
     if (prompt.startsWith('Collect brief coaching evidence from the coaching notes')) reduction = true;
     const markers = prompt.match(/(?:opening|ending)-\d+/g) || [];
     return prompt.includes('Evidence collected from all saved transcripts:') ? markers.join(' ') : `${markers.join(' ')} ${'note '.repeat(300)}`;
-  }, message => progress.push(message));
+  }, message => progress.push(message), 'grammar');
   expect(raw.length).toBeGreaterThan(1);
   expect(reduction).toBe(true);
   expect(raw.join('').match(/🙂/gu)).toHaveLength(8 * 2650);

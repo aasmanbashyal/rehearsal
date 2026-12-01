@@ -1,23 +1,24 @@
 import { selectedModel, state } from './state.js';
-import { button, dialog, escape, formatStorage } from './ui.js';
+import { button, dialog, escape, formatStorage, iconButton } from './ui.js';
 import { prefs, savePrefs } from './preferences.js';
 
 function modelRow(model, choice, current) {
   const name = escape(model.name), id = escape(model.id);
   const ready = model.installed && state.app.engineReady;
   const downloading = current?.id === model.id && current.stage !== 'error';
-  const action = model.installed ? 'Set up engine' : 'Download';
   const actionLabel = model.installed ? `Set up engine for ${name}` : `Download ${name}`;
   const busy = current && current.stage !== 'error';
+  const download = ready ? '' : iconButton('download', actionLabel, 'install', `data-id="${id}"${busy || !state.app.canInstall ? ' disabled' : ''}`);
+  const remove = model.installed ? iconButton('trash', `Remove ${name}`, 'remove-model', `data-id="${id}"${busy ? ' disabled' : ''}`) : '';
   return `<li class="model-row">
     ${ready ? `<label class="model-name"><input type="radio" name="asr" value="${id}" ${model.id === choice ? 'checked' : ''}><strong>${name}</strong></label>` :
       `<span class="model-name"><strong>${name}</strong></span>`}
     <div class="model-meta"><span>${formatStorage(model.size)}</span>
       ${Number.isFinite(model.wordErrorRate) ? `<span title="Handy’s English word error rate on FLEURS">${model.wordErrorRate.toFixed(2)}% word error</span>` : ''}
       ${model.recommended ? '<span class="model-recommended">Recommended</span>' : ''}</div>
-    ${ready ? '' : `<div class="model-action">${downloading ?
+    <div class="model-action">${downloading ?
       `<progress ${current.total ? `value="${current.loaded}" max="${current.total}"` : ''} aria-label="Download progress"></progress><span>${current.stage === 'engine' ? 'Downloading engine' : current.stage === 'model' ? `Downloading · ${formatStorage(current.loaded)}` : 'Starting download'}</span>` :
-      button('download', action, 'install', 'secondary', `aria-label="${actionLabel}" data-id="${id}"${busy || !state.app.canInstall ? ' disabled' : ''}`)}</div>`}
+      download + remove}</div>
     ${current?.id === model.id && current.stage === 'error' ? `<p class="model-error">${escape(current.message)} Check your connection and retry.</p>` : ''}
   </li>`;
 }
