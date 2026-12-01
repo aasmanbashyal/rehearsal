@@ -2,6 +2,10 @@
 
 Both the desktop WebView and browser mode use `desktop-rust/src/server.rs`. `scripts/start.js` only builds, watches, and launches Rust. Browser mode uses the `full-media` feature for FFmpeg imports and background replacement. Compact desktop builds retain their existing platform codec support. The API rejects mutation requests from other origins and only listens on loopback in server mode.
 
+## Transcription models
+
+`DELETE /api/models/:id` removes the model download and returns the updated model status. Retrying an already removed model is safe. The endpoint returns 409 while a download or transcription holds the model files.
+
 ## Sessions
 
 The local `/api/credentials/openai` endpoint accepts `PUT` with a `key` to save or replace the profile's OS credential and `DELETE` to remove it. `GET` and successful mutations return only the boolean fields `saved`, `available`, and `environment`. The backend retrieves the saved credential when sending a review to OpenAI.
@@ -10,9 +14,11 @@ The local `/api/credentials/openai` endpoint accepts `PUT` with a `key` to save 
 
 `GET /api/state` returns models, settings, sessions, active transcription, and unfinished `recordings`. Sessions currently include their transcripts. `GET /api/transcription` provides a smaller polling response. `POST /api/sessions` imports media with an `application/octet-stream` body containing one JSON metadata line, a newline, then media bytes. Imports retain the 160 MiB and 15 minute limits.
 
+`GET /api/feedback/reports` lists Speaking patterns reviews by date. `GET /api/feedback/reports/:id` returns the full text. `PUT /api/feedback/reports/:id` saves a review with its focus, text, and optional transcript count under a client-generated UUID. Retrying the same content returns the original review. Reports are stored in `feedback-reports` alongside the profile settings and follow a separate lifecycle from session retention.
+
 `PATCH /api/sessions/:id` applies one edit category per request, in order: title, feedback, or tags/cue card. Send those edits separately. `DELETE /api/sessions/:id` deletes a saved take. `/media` supports ranges and `?download`; `POST /transcribe` saves results even if the requesting browser disconnects. Only one transcription runs at a time.
 
-Each UUID directory contains `session.json` and `recording.<ext>` or `recording-small.webm`. JSON is the source of truth. It includes `id`, `title`, `kind`, `duration`, `file`, `mime`, `media`, `createdAt`, and `segments`. Optional fields include script, cueId, tags, captureMode, indexed, storage, modelId, transcriptDone, and feedback. Existing sessions and configured storage folders remain compatible. Metadata edits are atomic; finalization flushes media and metadata before deleting capture chunks.
+Each UUID directory contains `session.json` and `recording.<ext>` or `recording-small.webm`. JSON is the source of truth. It includes `id`, `title`, `kind`, `duration`, `file`, `mime`, `media`, `createdAt`, and `segments`. Optional fields include autoTitle, script, cueId, tags, captureMode, indexed, storage, modelId, transcriptDone, and feedback. For automatic titles, the API uses up to six opening transcript words and falls back to the stored title. A title edit opts that take out of automatic naming. Existing sessions and configured storage folders remain compatible. Metadata edits are atomic; finalization flushes media and metadata before deleting capture chunks.
 
 ## Recording during capture
 

@@ -13,7 +13,13 @@ const state = {
 
 const defaultModel = 'parakeet-110m';
 
-const selectedModel = () => state.app.models.some(model => model.id === prefs.asr) ? prefs.asr : defaultModel;
+function selectedModel() {
+  const models = state.app.models;
+  const preferred = models.find(model => model.id === prefs.asr);
+  if (preferred?.installed) return preferred.id;
+  return models.find(model => model.installed && model.id === defaultModel)?.id ??
+    models.find(model => model.installed)?.id ?? preferred?.id ?? defaultModel;
+}
 
 const modelReady = () => state.app.engineReady && state.app.models.some(m => m.id === selectedModel() && m.installed);
 

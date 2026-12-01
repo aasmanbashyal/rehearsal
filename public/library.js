@@ -1,7 +1,7 @@
 import { categories, cueCards } from './cue-cards.js';
 import { $, button, dateKey, dialog, escape, fmt, heading, icon, iconButton, niceDate, sessionDay } from './ui.js';
 import { state } from './state.js';
-import { usesScreen } from './capture-options.js';
+import { captureModes } from './capture-options.js';
 
 const sessionCue = session => cueCards.find(card => card.id === session?.cueId);
 
@@ -64,13 +64,13 @@ function sessionKind(session) {
 }
 
 function sessionRow(session, detail = session.sample ? 'Example' : niceDate(session.createdAt), compact = false) {
-  const symbol = usesScreen(session.captureMode) ? 'screen' : session.kind === 'video' ? 'video' : 'mic';
+  const symbol = captureModes[session.captureMode]?.[0] || captureModes[session.kind === 'video' ? 'video' : 'audio'][0];
+  const kind = sessionKind(session);
   const cue = sessionCue(session);
-  const labels = sessionLabels(session).map(([, label]) => label);
-  const tags = [...(compact ? [] : labels), ...(session.tags || [])];
+  const tags = [...(!compact && session.script ? ['Scripted'] : []), ...(session.tags || [])];
   const content = `
-    <span class="row-icon">${icon(symbol)}</span>
-    <span class="row-text"><strong>${escape(session.title)}</strong><small>${detail}${compact ? ` · ${labels.map(escape).join(' · ')}` : ''}</small></span>
+    <span class="row-icon" title="${kind}">${icon(symbol)}<span class="visually-hidden">${kind}</span></span>
+    <span class="row-text"><strong>${escape(session.title)}</strong><small>${detail}${compact && session.script ? ' · Scripted' : ''}</small></span>
     ${tags.length || cue ? `<span class="session-row-tags">${tags.map(tag => tagChip(tag)).join('')}${cue ? tagChip(cue.label, '', true) : ''}</span>` : ''}
     <time>${fmt(session.duration)}</time>${state.selectingSessions ? '' : icon('chevron-right')}`;
   if (state.selectingSessions) {
@@ -109,7 +109,10 @@ function libraryHTML() {
     <option value="">All sessions</option>${options('Take type', types)}${options('Cue cards', cues)}${options('Custom tags', tags)}</select></label>` : '';
   const content = calendar ? calendarHTML(sessions, params) : sessionList(sessions, filter ? 'No matching sessions' : 'No sessions yet', filter ? 'Choose another tag to see more takes.' : 'Record or import a take to save it here.');
   const select = state.visibleSessionIds.length ? button(null, state.selectingSessions ? 'Done' : 'Select', 'toggle-session-selection', 'secondary', `aria-pressed="${state.selectingSessions}"`) : '';
-  return `${heading('Sessions', '', button('upload', 'Import audio or video', 'import', 'secondary'))}
+  return `${heading('Sessions', '', `<div class="header-actions library-heading-actions">
+      ${button('spark', 'Speaking patterns', 'speaking-patterns', 'secondary')}
+      ${button('upload', 'Import audio or video', 'import', 'secondary')}
+    </div>`)}
     <div class="library-toolbar"><div class="view-options" role="group" aria-label="Session view">
       ${button('list', 'List', 'library-view', 'quiet', `data-view="list" aria-pressed="${!calendar}"`)}
       ${button('calendar', 'Calendar', 'library-view', 'quiet', `data-view="calendar" aria-pressed="${calendar}"`)}</div><div class="library-tools">${filters}${select}</div></div>

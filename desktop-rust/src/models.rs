@@ -8,7 +8,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
+use crate::sessions::plain_path;
+
 const VERSION: &str = "0.4.2";
+const INSTALL_LOCK: &str = "model-install.lock";
+const TRANSCRIPTION_LOCK: &str = "model-transcription.lock";
 const ENGINE: Option<(&str, &str, &str)> = if cfg!(all(windows, target_arch = "x86_64")) {
     Some((
         "windows-x86_64-cpu-vulkan",
@@ -140,6 +144,39 @@ impl Models {
 
     pub fn can_install() -> bool {
         ENGINE.is_some()
+    }
+
+    pub fn lock_for_transcription(&self) -> Result<std::fs::File> {
+        std::fs::create_dir_all(&self.root)?;
+        let file = open_lock(&self.root, TRANSCRIPTION_LOCK)?;
+        file.try_lock_shared().context("Try again after the model has been removed.")?;
+        Ok(file)
+    }
+
+    pub fn remove(&self, model: &Model) -> Result<()> {
+        let download = self.download.lock().unwrap();
+        if download.as_ref().is_some_and(|status| status.stage != "error") {
+            bail!("Wait for the download to finish before removing a model.");
+        }
+        std::fs::create_dir_all(&self.root)?;
+        let install = open_lock(&self.root, INSTALL_LOCK)?;
+        install.try_lock().context("Wait for the download to finish before removing a model.")?;
+        let path = self.file(model);
+        if std::fs::symlink_metadata(&path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound) {
+            return Ok(());
+        }
+        let transcription = open_lock(&self.root, TRANSCRIPTION_LOCK)?;
+        transcription.try_lock().context("Wait for transcription to finish before removing a model.")?;
+        if !plain_path(&self.root.join("models"), true) || !plain_path(&path, false) {
+            if std::fs::symlink_metadata(&path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound) {
+                return Ok(());
+            }
+            bail!("Rehearsal could not safely remove the model file.");
+        }
+        match std::fs::remove_file(path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result.context("Could not remove the downloaded model."),
+        }
     }
 
     pub fn start_install(self: &Arc<Self>, model: Model) -> Result<()> {
@@ -339,12 +376,7 @@ impl Models {
 
 async fn lock_install(root: &Path) -> Result<std::fs::File> {
     tokio::fs::create_dir_all(root).await?;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join("model-install.lock"))?;
+    let file = open_lock(root, INSTALL_LOCK)?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
@@ -354,6 +386,11 @@ async fn lock_install(root: &Path) -> Result<std::fs::File> {
             Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
         }
     }
+}
+
+fn open_lock(root: &Path, name: &str) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(root.join(name))
 }
 
 fn valid_file(root: &Path, model: &Model) -> bool {
@@ -387,6 +424,40 @@ mod install_tests {
         drop(first);
         tokio::time::timeout(Duration::from_secs(5), second).await??;
         assert_eq!(std::fs::read(engine.join(library))?, b"first engine");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn removing_a_model_only_removes_its_file_and_respects_active_jobs() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let models = Models::new(root.path().to_owned(), reqwest::Client::new());
+        let other_instance = Models::new(root.path().to_owned(), reqwest::Client::new());
+        let mut entries = built_in();
+        let mut remove = entries.remove(0);
+        let mut keep = entries.remove(0);
+        remove.size = 4;
+        keep.size = 4;
+        let first_download = lock_install(root.path()).await?;
+        assert!(models.remove(&remove).unwrap_err().to_string().contains("download"));
+        drop(first_download);
+        std::fs::create_dir(root.path().join("models"))?;
+        std::fs::write(models.file(&remove), b"data")?;
+        std::fs::write(models.file(&keep), b"keep")?;
+
+        let transcription = other_instance.lock_for_transcription()?;
+        assert!(models.remove(&remove).unwrap_err().to_string().contains("transcription"));
+        assert!(models.installed(&remove));
+        drop(transcription);
+
+        let download = lock_install(root.path()).await?;
+        assert!(models.remove(&remove).unwrap_err().to_string().contains("download"));
+        assert!(models.installed(&remove));
+        drop(download);
+
+        models.remove(&remove)?;
+        models.remove(&remove)?;
+        assert!(!models.file(&remove).exists());
+        assert_eq!(std::fs::read(models.file(&keep))?, b"keep");
         Ok(())
     }
 }

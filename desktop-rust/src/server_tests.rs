@@ -1,6 +1,28 @@
 use super::*;
 use std::task::Poll;
 
+#[test]
+fn session_titles_use_opening_words_and_respect_saved_names() {
+    let rows = json!([{"text": "  "}, {"text": "  Today  I"}, {"text": "want to explain this example."}]);
+    let automatic = json!({"title": "Original import name", "autoTitle": true, "segments": rows});
+    assert_eq!(session_with_title(automatic)["title"], "Today I want to explain this…");
+
+    let legacy = json!({"title": "Screen + camera practice", "segments": rows});
+    assert_eq!(session_with_title(legacy)["title"], "Today I want to explain this…");
+
+    let manual = json!({"title": "Voice practice", "autoTitle": false, "segments": rows});
+    let legacy_manual = json!({"title": "My talk", "segments": rows});
+    assert_eq!(session_with_title(manual.clone()), manual);
+    assert_eq!(session_with_title(legacy_manual.clone()), legacy_manual);
+
+    let silent = json!({"title": "Voice practice", "autoTitle": true, "segments": [{"text": " ... "}]});
+    assert_eq!(session_with_title(silent.clone()), silent);
+    let short = json!({"title": "Voice practice", "segments": [{"text": "Olá, mundo!"}]});
+    assert_eq!(session_with_title(short)["title"], "Olá, mundo!");
+    let long = json!({"title": "Voice practice", "segments": [{"text": "é".repeat(65)}]});
+    assert_eq!(session_with_title(long)["title"], format!("{}…", "é".repeat(59)));
+}
+
 #[tokio::test]
 async fn feedback_sends_only_the_selected_prompt_model_and_key() {
     let folder = TestDirectory::new();
@@ -68,6 +90,7 @@ async fn media_and_delete_requests_can_finish_while_another_take_is_locked() {
     let client = reqwest::Client::new();
     let studio = Arc::new(Studio {
         sessions: Sessions::new(root.0.clone()),
+        feedback_reports: root.0.join("feedback-reports"),
         credentials: crate::credentials::OpenAiCredentials::new(&root.0),
         topics: custom_topics::TopicLibrary::open(root.0.join("custom-topics.json")).unwrap(),
         media: Media::new(&root.0),

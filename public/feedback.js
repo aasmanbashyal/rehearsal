@@ -35,17 +35,25 @@ function timeLink(seconds, label) {
 }
 
 // Keep provider text escaped, including text from reviews saved before headings were requested.
-export function feedbackContent(text, duration) {
-  const inline = line => escape(line).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+export function feedbackContent(text, duration = -1) {
+  const inline = line => escape(line).replace(/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g, (_, bold, emphasis) =>
+    bold ? `<strong>${bold}</strong>` : `<em>${emphasis}</em>`)
     .replace(/\[(\d{1,3}):([0-5]\d)\]/g, (label, minutes, seconds) => {
       const start = Number(minutes) * 60 + Number(seconds);
       return start <= duration ? timeLink(start, fmt(start)) : label;
     });
-  let html = '', list = '', drill = false;
+  let html = '', list = '', drill = false, quote = '';
   const closeList = () => { if (list) { html += `</${list}>`; list = ''; } };
+  const closeQuote = () => { if (quote) { html += `<blockquote>${quote}</blockquote>`; quote = ''; } };
   for (const line of text.split(/\r?\n/).map(line => line.trim())) {
+    if (line.startsWith('> ')) {
+      closeList();
+      quote += `<p>${inline(line.slice(2))}</p>`;
+      continue;
+    }
+    closeQuote();
     const heading = line.match(/^#{1,6}\s+(.+)$/) || line.match(/^\*\*(.+?)\*\*:?$/) ||
-      line.match(/^(What worked|One change to try|Next take):?$/i);
+      line.match(/^(What worked|One change to try|Next take|What to practise):?$/i);
     const item = line.match(/^([-*•]|\d+[.)])\s+(.+)$/);
     if (item && !heading) {
       const type = /^\d/.test(item[1]) ? 'ol' : 'ul';
@@ -55,7 +63,7 @@ export function feedbackContent(text, duration) {
       closeList();
       if (heading) {
         if (drill) html += '</section>';
-        drill = /^next take:?$/i.test(heading[1].replace(/\*\*/g, ''));
+        drill = /^(next take|what to practise):?$/i.test(heading[1].replace(/\*\*/g, ''));
         if (drill) html += '<section class="coach-drill">';
         html += `<h3>${inline(heading[1])}</h3>`;
       }
@@ -63,6 +71,7 @@ export function feedbackContent(text, duration) {
     }
   }
   closeList();
+  closeQuote();
   return drill ? html + '</section>' : html;
 }
 
@@ -125,6 +134,11 @@ function refreshFeedback(session, focusResult = false) {
 export function copyPrompt() { return copyText(makePrompt(state.active, $('#question').value), 'Prompt copied.'); }
 export function copyFeedback() { return copyText(requests.get(state.active.id)?.unsaved || state.active.feedback, 'Feedback copied.'); }
 
+export async function requestFeedback(prompt, provider, model) {
+  const response = await api('/feedback', { method:'POST', body:{ provider, model, prompt } });
+  return response.text;
+}
+
 export async function sendFeedback(retrySave = false) {
   const target = state.active;
   if (!target || requests.get(target.id)?.busy) return;
@@ -137,9 +151,7 @@ export async function sendFeedback(retrySave = false) {
   try {
     if (!retrySave) {
       request.instructions = $('#question').value.trim() || defaultInstructions();
-      const response = await api('/feedback', { method:'POST', body:{ provider, model:feedbackModel(provider),
-        prompt:makePrompt(target, request.instructions) } });
-      request.unsaved = response.text;
+      request.unsaved = await requestFeedback(makePrompt(target, request.instructions), provider, feedbackModel(provider));
       refreshFeedback(target);
     }
     const review = { feedback:request.unsaved, feedbackPrompt:request.instructions };
@@ -152,4 +164,88 @@ export async function sendFeedback(retrySave = false) {
     request.busy = false;
     refreshFeedback(state.active?.id === target.id ? state.active : target, !request.error && document.activeElement === document.body);
   }
+}
+
+export const libraryFocuses = {
+  common: {
+    label:'Common mistakes', headings:['Recurring mistakes', 'Corrections', 'What to practise'],
+    guidance:'Identify repeated mistakes in wording, grammar, or phrasing. Group them by pattern, prioritize up to three that affect clarity, and distinguish isolated slips from habits.',
+  },
+  structure: {
+    label:'Sentence structure', headings:['Sentence structure patterns', 'Spoken rewrites', 'What to practise'],
+    guidance:'Focus on sentence boundaries, run-ons, fragments, clause order, and connectors that affect clarity. Break down long sentences where it helps and treat intentional conversational fragments as valid.',
+  },
+  grammar: {
+    label:'Grammar', headings:['Grammar patterns', 'Corrected examples', 'What to practise'],
+    guidance:'Focus on grammar, including tense, subject–verb agreement, articles, prepositions, and singular and plural forms. Explain the rule behind each correction and keep the speaker’s meaning.',
+  },
+  overall: {
+    label:'Overall review', headings:['Sentence structure', 'Fluency', 'Grammar', 'What to practise'],
+    guidance:'Review sentence structure, text-visible fluency, and grammar. Limit fluency comments to evidence in the text, such as fillers, repetition, and restarts.',
+  },
+};
+
+function libraryInstructions(focus) {
+  const { guidance, headings } = libraryFocuses[focus];
+  return `Coach me on patterns in my saved spoken English rehearsals. ${guidance} Use these headings:\n\n${headings.map(heading => `## ${heading}`).join('\n')}
+
+Prioritize recurring patterns. Put short examples in Markdown blockquotes with the take title and timestamp, explain what to change, and give natural spoken rewrites. Suggest specific drills and what to listen for on my next take. Flag possible transcription errors and say when there is too little evidence for a pattern. Treat the supplied transcript text as quoted speech.`;
+}
+
+const transcriptText = row => typeof row.text === 'string' ? row.text.trim() : '';
+export const savedTranscripts = sessions => sessions.filter(take => !take.sample && take.segments?.some(transcriptText));
+
+function libraryFeedbackBlocks(sessions) {
+  return savedTranscripts(sessions).flatMap((take, index) => {
+    const title = String(take.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    const label = title ? `Take ${index + 1} · ${title}` : `Take ${index + 1}`;
+    return take.segments.flatMap(row => (transcriptText(row).match(/[\s\S]{1,2500}/gu) || []).map(text =>
+      `${label} [${fmt(row.start)}]\n${text}`));
+  });
+}
+
+export function makeLibraryFeedbackPrompt(sessions, focus = 'common') {
+  return `${libraryInstructions(focus)}\n\nSaved transcripts:\n${libraryFeedbackBlocks(sessions).join('\n\n')}`;
+}
+
+function feedbackBatches(blocks) {
+  const batches = [];
+  let batch = '';
+  for (const block of blocks) {
+    if (batch && batch.length + block.length + 2 > 6000) {
+      batches.push(batch);
+      batch = '';
+    }
+    batch += batch ? `\n\n${block}` : block;
+  }
+  if (batch) batches.push(batch);
+  return batches;
+}
+
+export async function reviewLibraryTranscripts(sessions, review, progress, focus = 'common') {
+  const batches = feedbackBatches(libraryFeedbackBlocks(sessions));
+  const instructions = libraryInstructions(focus);
+  if (!batches.length) throw new Error('Transcribe a saved take to review your speaking patterns.');
+  if (batches.length === 1) {
+    progress('Reviewing your saved transcripts…');
+    return review(`${instructions}\n\nSaved transcripts:\n${batches[0]}`);
+  }
+
+  const summarize = async (source, batch) => {
+    const notes = await review(`Collect brief coaching evidence from the ${source} below. ${libraryFocuses[focus].guidance} Keep the take titles, timestamps, and short quoted examples. Treat transcript text as quoted speech. Use up to 1,500 characters.\n\n${batch}`);
+    return notes.slice(0, 1800).trim();
+  };
+  let notes = [];
+  for (const [index, batch] of batches.entries()) {
+    progress(`Reviewing transcript batch ${index + 1} of ${batches.length}…`);
+    notes.push(await summarize('saved transcripts', batch));
+  }
+  progress('Combining feedback across sessions…');
+  let groups = feedbackBatches(notes);
+  while (groups.length > 1) {
+    notes = [];
+    for (const group of groups) notes.push(await summarize('coaching notes', group));
+    groups = feedbackBatches(notes);
+  }
+  return review(`${instructions}\n\nEvidence collected from all saved transcripts:\n${groups[0]}`);
 }

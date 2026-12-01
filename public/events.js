@@ -1,5 +1,5 @@
 import { editSessionTags, libraryParams, libraryReturnRoute, libraryRoute, sessionMetadataHTML } from './library.js';
-import { $, button, copyText, dialog, downloadFile, escape, fileStem, icon, notifyError, plain, toast } from './ui.js';
+import { $, button, copyText, dialog, downloadFile, escape, fileStem, formatStorage, icon, notifyError, plain, toast } from './ui.js';
 import { state, upsert } from './state.js';
 import { captureModes, captureOpen } from './capture-options.js';
 import { drawPreparation, drawnTopics, matchingTopics, promptIndex, resetPreparation, savePreparationDuration, selectTopic, togglePreparation } from './topics.js';
@@ -15,7 +15,7 @@ import { copyFeedback, copyPrompt, promptDefault, sendFeedback } from './feedbac
 import { accentOptions, accentPreference, applyAppearance, themeOptions } from './appearance.js';
 import { importTopics, loadKeyStatus, removeSavedKey, saveFeedbackSettings, showSettingsFields } from './settings.js';
 
-function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview }) {
+function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview, speakingPatterns }) {
   let pendingBackup, pendingDeletion;
   function changeLibrary(fields) {
     const params = libraryParams();
@@ -249,11 +249,39 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
         notifyError(error);
       }
     },
+    'remove-model':b=>{
+      const model = state.app.models.find(model => model.id === b.dataset.id && model.installed);
+      if (!model) return;
+      dialog('Remove downloaded model?', `<p class="info">Remove ${escape(model.name)} to free ${formatStorage(model.size)}. You can download it again from Transcription settings.</p>
+        <div class="dialog-actions">${button(null, 'Cancel', 'close', 'secondary')}${button('trash', 'Remove model', 'confirm-remove-model', 'danger', `data-id="${escape(model.id)}"`)}</div>`);
+    },
+    'confirm-remove-model':async b=>{
+      b.disabled = true;
+      try {
+        const result = await api(`/models/${encodeURIComponent(b.dataset.id)}`, { method:'DELETE' });
+        if (b.isConnected) $('#dialog').close();
+        applyModelState(result);
+        if (b.isConnected && !$('#dialog').open) {
+          document.querySelector(`[data-action="install"][data-id="${CSS.escape(b.dataset.id)}"]`)?.focus({preventScroll:true});
+        }
+        toast('Model removed.');
+      } catch (error) {
+        b.disabled = false;
+        notifyError(error);
+      }
+    },
     'copy-prompt':copyPrompt,
     'copy-feedback':copyFeedback,
     'send-feedback':()=>sendFeedback(),
     'retry-feedback-save':()=>sendFeedback(true),
     'coach-jump':b=>playAt(Number(b.dataset.seconds)),
+    'speaking-patterns':speakingPatterns.fromSessions,
+    'generate-pattern-review':speakingPatterns.generate,
+    'copy-pattern-prompt':speakingPatterns.copyPrompt,
+    'paste-pattern-feedback':speakingPatterns.paste,
+    'copy-pattern-report':speakingPatterns.copyReport,
+    'retry-pattern-save':speakingPatterns.retrySave,
+    'retry-pattern-history':()=>speakingPatterns.open(true),
   };
   window.addEventListener('rehearse-folder', event => {
     const field = $('#recording-folder');
@@ -373,6 +401,7 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
       document.getElementById(el.id).focus({ preventScroll:true });
     }
     if(el.id==='provider') showSettingsFields();
+    if(el.id==='pattern-review-focus') speakingPatterns.setFocus(el.value);
     if(el.id==='export' && el.value) {exportTranscript(el.value);el.value='';}
     if (el.id === 'target' || el.id === 'default-target') { prefs.targetSeconds = Number(el.value); savePrefs(); }
     if (el.id === 'default-prep' && el.reportValidity()) { prefs.prepSeconds = el.valueAsNumber; savePrefs(); }
@@ -387,6 +416,11 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
     if(el.name==='asr') {prefs.asr=el.value;savePrefs();}
   });
   document.addEventListener('submit',async e=>{
+    if (e.target.id === 'paste-pattern-form') {
+      e.preventDefault();
+      await speakingPatterns.savePasted(e.target);
+      return;
+    }
     if (e.target.id === 'storage-form') {
       e.preventDefault();
       const form = e.target;
