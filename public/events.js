@@ -281,7 +281,7 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
     'paste-pattern-feedback':speakingPatterns.paste,
     'copy-pattern-report':speakingPatterns.copyReport,
     'retry-pattern-save':speakingPatterns.retrySave,
-    'retry-pattern-history':speakingPatterns.open,
+    'retry-pattern-history':()=>speakingPatterns.open(true),
   };
   window.addEventListener('rehearse-folder', event => {
     const field = $('#recording-folder');

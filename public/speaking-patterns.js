@@ -27,7 +27,7 @@ function timeHTML(createdAt) {
 }
 
 export function createSpeakingPatterns(go) {
-  let archive = null, pending = null, readVersion = 0;
+  let archive = null, pending = null, readVersion = 0, saveVersion = 0;
   let focus = 'common', busy = false, status = '', workError = '', readError = '';
   const reports = new Map();
   const selectedId = () => libraryParams().get('report') || pending?.id || archive?.[0]?.id;
@@ -92,14 +92,15 @@ export function createSpeakingPatterns(go) {
     if (content) content.innerHTML = contentHTML();
   }
 
-  async function open() {
+  async function open(revalidate = false) {
     const version = ++readVersion;
     readError = '';
     try {
-      if (!archive) {
+      if (revalidate || !archive) {
+        const lastSave = saveVersion;
         const result = await api('/feedback/reports');
         if (version !== readVersion) return;
-        archive = result.reports;
+        if (lastSave === saveVersion) archive = result.reports;
         refresh();
       }
       const id = selectedId();
@@ -121,6 +122,7 @@ export function createSpeakingPatterns(go) {
     updateStatus('Saving review…');
     const { id, focus, text, transcriptCount } = pending;
     const report = await api(reportUrl(id), { method:'PUT', body:{ focus, text, transcriptCount } });
+    saveVersion++;
     archive = [report, ...archive.filter(entry => entry.id !== id)];
     reports.set(id, report);
     pending = null;

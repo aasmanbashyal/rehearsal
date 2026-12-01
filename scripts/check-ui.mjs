@@ -459,6 +459,14 @@ try {
     await page.setViewportSize(size);
   } else await patternsPage.screenshot({ path:join(output, 'speaking-patterns.png') });
   await patternsPage.getByRole('link', { name:'Back to sessions' }).click();
+  const wroteExternalReview = await page.evaluate(async () => (await fetch(`/api/feedback/reports/${crypto.randomUUID()}`, {
+    method:'PUT', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ focus:'overall', text:'## Review from another window' }),
+  })).ok);
+  assert.ok(wroteExternalReview);
+  await button('Speaking patterns');
+  await history.getByRole('link', { name:/Overall review/ }).waitFor();
+  await reader.getByRole('heading', { name:'Review from another window' }).waitFor();
+  await patternsPage.getByRole('link', { name:'Back to sessions' }).click();
   await page.getByRole('button', { name:new RegExp(openingTitle) }).click();
   await page.locator('.take-menu summary').click(); await button('Rename');
   await page.getByLabel('Name', { exact:true }).fill('UI regression take'); await button('Save name');

@@ -108,6 +108,7 @@ function go(route) {
 }
 
 function render(next = state.view || 'studio') {
+  const enteringSpeakingPatterns = next === 'speaking-patterns' && state.view !== next;
   if (next !== 'library') { state.selectingSessions = false; state.selectedSessionIds.clear(); }
   state.prompter?.dispose();
   state.prompter = null;
@@ -126,7 +127,7 @@ function render(next = state.view || 'studio') {
   main.innerHTML = pages[next]();
   if (next === 'review') bindPlayer(position, resume);
   if (next === 'settings') fillSettingsFields();
-  if (next === 'speaking-patterns') void speakingPatterns.open();
+  if (next === 'speaking-patterns') void speakingPatterns.open(enteringSpeakingPatterns);
   if (next === 'topics') {
     $('#target').value = String(targetSeconds());
     drawTopic();
