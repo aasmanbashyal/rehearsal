@@ -51,7 +51,7 @@ The Windows desktop window serves its UI directly through WebView2. Browser mode
 
 ### Microsoft Store submission
 
-The Microsoft Store uses the compact Windows release in an MSIX package. On Windows with the SDK installed, place the release ZIP in `dist/release-v0.3.0/` and run this command for v0.3.0. For later releases, use the SHA-256 published for that version's standalone ZIP.
+The Microsoft Store uses the compact Windows release in an MSIX package. Install the Windows SDK with MakeAppx and MakePri. Place the release ZIP in `dist/release-v0.3.0/` and run this command for v0.3.0. For later releases, use the SHA-256 published for that version's standalone ZIP.
 
 ```powershell
 ./scripts/build-windows-msix.ps1 -ArchiveSha256 1f97874d55b1011150d2440f3ccb2954722bb9e9b244761338a5e2e2abf15438
