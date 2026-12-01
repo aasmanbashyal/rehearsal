@@ -469,6 +469,35 @@ try {
   results.bulkSelectionAndDeletion = true;
 
   await open('Settings'); await appearance('Light');
+  await section('Transcription');
+  await page.evaluate(async () => {
+    const { state } = await import('/state.js');
+    const { modelsHTML } = await import('/models-view.js');
+    state.app.engineReady = true;
+    state.app.models = [
+      { id:'parakeet-110m', name:'Parakeet 110M', size:129 * 1024 ** 2, installed:true, recommended:true },
+      { id:'parakeet-large', name:'Parakeet Large', size:697 * 1024 ** 2, installed:false },
+      { id:'whisper-tiny', name:'Whisper Tiny', size:44 * 1024 ** 2, installed:true },
+    ];
+    document.querySelector('#models').innerHTML = modelsHTML();
+  });
+  const downloadedModels = page.getByRole('region', { name:'Downloaded', exact:true });
+  assert.deepEqual(await downloadedModels.getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value)), ['parakeet-110m', 'whisper-tiny']);
+  await downloadedModels.getByText('173.0 MiB total', { exact:true }).waitFor();
+  const availableModels = page.getByRole('region', { name:'Available for download' });
+  assert.ok(await availableModels.getByRole('button', { name:'Download Parakeet Large' }).isEnabled());
+  assert.equal(await availableModels.getByRole('radio').count(), 0);
+  await downloadedModels.getByRole('radio', { name:'Whisper Tiny' }).check();
+  assert.equal((await prefs()).asr, 'whisper-tiny');
+  await downloadedModels.getByRole('radio', { name:'Parakeet 110M' }).check();
+  assert.ok((await downloadedModels.getByRole('listitem').first().boundingBox()).height <= 65);
+  if (!desktop) {
+    const size = page.viewportSize();
+    await page.setViewportSize({ width:390, height:844 });
+    assert.ok(await page.locator('#model-options').evaluate(list => list.scrollWidth <= list.clientWidth));
+    await page.setViewportSize(size);
+  }
+  await page.reload();
   await section('Cue cards');
   await page.locator('#topics-file').setInputFiles({ name:'topics.csv', mimeType:'text/csv', buffer:Buffer.from('topic\n"Introduce a project, briefly."\nPractice the close\nPractice the close') });
   await page.getByText('Added 2 topics. Skipped 1 duplicate.').waitFor();
