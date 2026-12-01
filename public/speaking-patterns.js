@@ -46,7 +46,7 @@ export function createSpeakingPatterns(go) {
       button('spark', 'Generate review', 'generate-pattern-review', 'primary', disabled);
     const providerNote = provider === 'openai' ? 'Generating a review sends the transcripts to OpenAI.' :
       provider === 'ollama' ? 'Ollama reviews the transcripts on this device.' : '';
-    return `<section class="pattern-composer panel" aria-labelledby="new-pattern-review">
+    return `<section class="pattern-composer" aria-labelledby="new-pattern-review">
       <div><h2 id="new-pattern-review">New review</h2><p class="info">${count ? `${transcriptCount(count)} available for review` : 'Transcribe a saved take to generate a review.'}</p></div>
       <label class="field">Review focus<select id="pattern-review-focus" ${busy ? 'disabled' : ''}>${options}</select></label>
       <div class="pattern-actions">${actions}</div>
@@ -57,7 +57,7 @@ export function createSpeakingPatterns(go) {
 
   function historyHTML() {
     const entries = pending ? [pending, ...(archive || [])] : archive || [];
-    return `<aside class="pattern-history panel" aria-labelledby="pattern-history-title">
+    return `<aside class="pattern-history" aria-labelledby="pattern-history-title">
       <h2 id="pattern-history-title">Review history</h2>
       ${entries.length ? `<ul>${entries.map(entry => `<li><a href="#${escape(patternsRoute(entry.id))}" ${entry.id === selectedId() ? 'aria-current="true"' : ''}>
         <strong>${focusName(entry.focus)}</strong><span>${entry === pending ? 'Unsaved' : timeHTML(entry.createdAt)}</span></a></li>`).join('')}</ul>` :
@@ -82,7 +82,8 @@ export function createSpeakingPatterns(go) {
     </article>`;
   }
 
-  const contentHTML = () => `${composerHTML()}<div class="pattern-layout">${historyHTML()}${readerHTML()}</div>`;
+  const contentHTML = () => `<div class="pattern-layout">
+    <div class="pattern-sidebar panel">${composerHTML()}${historyHTML()}</div>${readerHTML()}</div>`;
   const html = () => `<a class="back-link" href="#${escape(sessionsRoute())}">${icon('back')}Back to sessions</a>
     ${heading('Speaking patterns', '')}<div id="speaking-patterns-content">${contentHTML()}</div>`;
 

@@ -440,13 +440,24 @@ try {
   assert.equal(await history.getByRole('link').count(), 2);
   await history.getByRole('link', { name:/Grammar/ }).click();
   await reader.getByRole('heading', { name:'Grammar patterns' }).waitFor();
-  await patternsPage.screenshot({ path:join(output, 'speaking-patterns.png') });
   if (!desktop) {
     const size = page.viewportSize();
+    await page.setViewportSize({ width:1680, height:960 });
+    const sidebar = patternsPage.locator('.pattern-sidebar');
+    const [controls, report, body] = await Promise.all([
+      sidebar.boundingBox(), reader.boundingBox(), reader.locator('.pattern-report-body').boundingBox(),
+    ]);
+    assert.ok(Math.abs(controls.y - report.y) <= 1, 'The report should start alongside the review controls');
+    assert.ok(report.x > controls.x + controls.width && report.width >= 950 && body.width >= 720, 'The reader should use the wider workspace');
+    await page.locator('#toast').waitFor({ state:'hidden' });
+    await page.screenshot({ path:join(output, 'speaking-patterns.png') });
     await page.setViewportSize({ width:390, height:844 });
     assert.ok(await patternsPage.evaluate(main => main.scrollWidth <= main.clientWidth));
+    const [mobileControls, mobileReport] = await Promise.all([sidebar.boundingBox(), reader.boundingBox()]);
+    assert.ok(Math.abs(mobileControls.x - mobileReport.x) <= 1 && Math.abs(mobileControls.width - mobileReport.width) <= 1);
+    results.speakingPatternsReaderWidth = { widescreen:Math.round(report.width), narrow:Math.round(mobileReport.width) };
     await page.setViewportSize(size);
-  }
+  } else await patternsPage.screenshot({ path:join(output, 'speaking-patterns.png') });
   await patternsPage.getByRole('link', { name:'Back to sessions' }).click();
   await page.getByRole('button', { name:new RegExp(openingTitle) }).click();
   await page.locator('.take-menu summary').click(); await button('Rename');
