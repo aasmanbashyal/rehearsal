@@ -11,11 +11,11 @@ import { prefs, replacePreferences, savePrefs } from './preferences.js';
 import { maxBackupBytes, parsePreferencesBackup, serializePreferencesBackup } from './preferences-backup.js';
 import { collectPracticeItems, countScriptWords, scriptMaxWords } from './script-review.js';
 import { api } from './api.js';
-import { copyFeedback, copyLibraryFeedback, copyLibraryPrompt, copyPrompt, generateLibraryFeedback, openLibraryFeedback, promptDefault, sendFeedback, setLibraryFeedbackFocus } from './feedback.js';
+import { copyFeedback, copyPrompt, promptDefault, sendFeedback } from './feedback.js';
 import { accentOptions, accentPreference, applyAppearance, themeOptions } from './appearance.js';
 import { importTopics, loadKeyStatus, removeSavedKey, saveFeedbackSettings, showSettingsFields } from './settings.js';
 
-function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview }) {
+function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview, speakingPatterns }) {
   let pendingBackup, pendingDeletion;
   function changeLibrary(fields) {
     const params = libraryParams();
@@ -275,10 +275,13 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
     'send-feedback':()=>sendFeedback(),
     'retry-feedback-save':()=>sendFeedback(true),
     'coach-jump':b=>playAt(Number(b.dataset.seconds)),
-    'library-feedback':openLibraryFeedback,
-    'generate-library-feedback':generateLibraryFeedback,
-    'copy-library-prompt':copyLibraryPrompt,
-    'copy-library-feedback':copyLibraryFeedback,
+    'speaking-patterns':speakingPatterns.fromSessions,
+    'generate-pattern-review':speakingPatterns.generate,
+    'copy-pattern-prompt':speakingPatterns.copyPrompt,
+    'paste-pattern-feedback':speakingPatterns.paste,
+    'copy-pattern-report':speakingPatterns.copyReport,
+    'retry-pattern-save':speakingPatterns.retrySave,
+    'retry-pattern-history':speakingPatterns.open,
   };
   window.addEventListener('rehearse-folder', event => {
     const field = $('#recording-folder');
@@ -398,7 +401,7 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
       document.getElementById(el.id).focus({ preventScroll:true });
     }
     if(el.id==='provider') showSettingsFields();
-    if(el.id==='library-feedback-focus') setLibraryFeedbackFocus(el.value);
+    if(el.id==='pattern-review-focus') speakingPatterns.setFocus(el.value);
     if(el.id==='export' && el.value) {exportTranscript(el.value);el.value='';}
     if (el.id === 'target' || el.id === 'default-target') { prefs.targetSeconds = Number(el.value); savePrefs(); }
     if (el.id === 'default-prep' && el.reportValidity()) { prefs.prepSeconds = el.valueAsNumber; savePrefs(); }
@@ -413,6 +416,11 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
     if(el.name==='asr') {prefs.asr=el.value;savePrefs();}
   });
   document.addEventListener('submit',async e=>{
+    if (e.target.id === 'paste-pattern-form') {
+      e.preventDefault();
+      await speakingPatterns.savePasted(e.target);
+      return;
+    }
     if (e.target.id === 'storage-form') {
       e.preventDefault();
       const form = e.target;

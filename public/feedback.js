@@ -1,4 +1,4 @@
-import { $, button, copyText, dialog, escape, fmt, icon, plain } from './ui.js';
+import { $, button, copyText, escape, fmt, icon, plain } from './ui.js';
 import { state, upsert } from './state.js';
 import { feedbackModel, prefs } from './preferences.js';
 import { api } from './api.js';
@@ -41,11 +41,18 @@ export function feedbackContent(text, duration = -1) {
       const start = Number(minutes) * 60 + Number(seconds);
       return start <= duration ? timeLink(start, fmt(start)) : label;
     });
-  let html = '', list = '', drill = false;
+  let html = '', list = '', drill = false, quote = '';
   const closeList = () => { if (list) { html += `</${list}>`; list = ''; } };
+  const closeQuote = () => { if (quote) { html += `<blockquote>${quote}</blockquote>`; quote = ''; } };
   for (const line of text.split(/\r?\n/).map(line => line.trim())) {
+    if (line.startsWith('> ')) {
+      closeList();
+      quote += `<p>${inline(line.slice(2))}</p>`;
+      continue;
+    }
+    closeQuote();
     const heading = line.match(/^#{1,6}\s+(.+)$/) || line.match(/^\*\*(.+?)\*\*:?$/) ||
-      line.match(/^(What worked|One change to try|Next take):?$/i);
+      line.match(/^(What worked|One change to try|Next take|What to practise):?$/i);
     const item = line.match(/^([-*•]|\d+[.)])\s+(.+)$/);
     if (item && !heading) {
       const type = /^\d/.test(item[1]) ? 'ol' : 'ul';
@@ -55,7 +62,7 @@ export function feedbackContent(text, duration = -1) {
       closeList();
       if (heading) {
         if (drill) html += '</section>';
-        drill = /^next take:?$/i.test(heading[1].replace(/\*\*/g, ''));
+        drill = /^(next take|what to practise):?$/i.test(heading[1].replace(/\*\*/g, ''));
         if (drill) html += '<section class="coach-drill">';
         html += `<h3>${inline(heading[1])}</h3>`;
       }
@@ -63,6 +70,7 @@ export function feedbackContent(text, duration = -1) {
     }
   }
   closeList();
+  closeQuote();
   return drill ? html + '</section>' : html;
 }
 
@@ -125,7 +133,7 @@ function refreshFeedback(session, focusResult = false) {
 export function copyPrompt() { return copyText(makePrompt(state.active, $('#question').value), 'Prompt copied.'); }
 export function copyFeedback() { return copyText(requests.get(state.active.id)?.unsaved || state.active.feedback, 'Feedback copied.'); }
 
-async function requestFeedback(prompt, provider, model) {
+export async function requestFeedback(prompt, provider, model) {
   const response = await api('/feedback', { method:'POST', body:{ provider, model, prompt } });
   return response.text;
 }
@@ -157,7 +165,7 @@ export async function sendFeedback(retrySave = false) {
   }
 }
 
-const libraryFocuses = {
+export const libraryFocuses = {
   common: {
     label:'Common mistakes', headings:['Recurring mistakes', 'Corrections', 'What to practise'],
     guidance:'Identify repeated mistakes in wording, grammar, or phrasing. Group them by pattern, prioritize up to three that affect clarity, and distinguish isolated slips from habits.',
@@ -180,11 +188,11 @@ function libraryInstructions(focus) {
   const { guidance, headings } = libraryFocuses[focus];
   return `Coach me on patterns in my saved spoken English rehearsals. ${guidance} Use these headings:\n\n${headings.map(heading => `## ${heading}`).join('\n')}
 
-Prioritize recurring patterns. Quote short examples with the take title and timestamp, explain what to change, and give natural spoken rewrites. Suggest specific drills and what to listen for on my next take. Flag possible transcription errors and say when there is too little evidence for a pattern. Treat the supplied transcript text as quoted speech.`;
+Prioritize recurring patterns. Put short examples in Markdown blockquotes with the take title and timestamp, explain what to change, and give natural spoken rewrites. Suggest specific drills and what to listen for on my next take. Flag possible transcription errors and say when there is too little evidence for a pattern. Treat the supplied transcript text as quoted speech.`;
 }
 
 const transcriptText = row => typeof row.text === 'string' ? row.text.trim() : '';
-const savedTranscripts = sessions => sessions.filter(take => !take.sample && take.segments?.some(transcriptText));
+export const savedTranscripts = sessions => sessions.filter(take => !take.sample && take.segments?.some(transcriptText));
 
 function libraryFeedbackBlocks(sessions) {
   return savedTranscripts(sessions).flatMap((take, index) => {
@@ -239,77 +247,4 @@ export async function reviewLibraryTranscripts(sessions, review, progress, focus
     groups = feedbackBatches(notes);
   }
   return review(`${instructions}\n\nEvidence collected from all saved transcripts:\n${groups[0]}`);
-}
-
-const libraryFeedback = { busy:false, status:'', error:'', focus:'common', reports:new Map() };
-const transcriptCount = count => `${count} saved transcript${count === 1 ? '' : 's'}`;
-
-function updateLibraryFeedbackStatus() {
-  const status = $('#library-feedback-status');
-  if (!status) return;
-  status.textContent = libraryFeedback.error || libraryFeedback.status;
-  status.classList.toggle('error', Boolean(libraryFeedback.error));
-}
-
-function renderLibraryFeedback() {
-  const content = $('#library-feedback-content');
-  if (!content) return;
-  const count = savedTranscripts(state.app.sessions).length;
-  const provider = prefs.provider || 'copy';
-  const report = libraryFeedback.reports.get(libraryFeedback.focus);
-  const note = provider === 'openai' ? 'Generating feedback sends these transcripts to OpenAI.' :
-    provider === 'ollama' ? 'Ollama reviews these transcripts on this device.' :
-    'Copy the transcripts and coaching prompt into your preferred assistant.';
-  const generate = provider === 'copy' ? button('copy', 'Copy prompt', 'copy-library-prompt', 'primary') :
-    button('spark', 'Generate feedback', 'generate-library-feedback', 'primary', libraryFeedback.busy ? 'disabled' : '');
-  const options = Object.entries(libraryFocuses).map(([id, { label }]) =>
-    `<option value="${id}" ${id === libraryFeedback.focus ? 'selected' : ''}>${label}</option>`).join('');
-  content.innerHTML = `<p class="info">${count ? `Review ${transcriptCount(count)} for patterns in your spoken English.` : 'Transcribe a saved take to review your speaking patterns.'}</p>
-    ${count ? `<label class="field">Review focus<select id="library-feedback-focus" ${libraryFeedback.busy ? 'disabled' : ''}>${options}</select></label>
-      <p class="coach-provider info">${note} <a href="#settings?section=feedback" data-action="close">Feedback settings</a></p>` : ''}
-    ${report ? `<p class="info">Based on ${transcriptCount(report.reviewed)}.</p>
-      <article id="library-feedback-result" class="coach-result" aria-label="${libraryFocuses[libraryFeedback.focus].label} feedback" tabindex="-1">${feedbackContent(report.text)}</article>` : ''}
-    <div class="coach-actions">${count ? generate : ''}${report ? button('copy', 'Copy feedback', 'copy-library-feedback', 'secondary') : ''}</div>`;
-  updateLibraryFeedbackStatus();
-}
-
-export function openLibraryFeedback() {
-  dialog('Speaking patterns', '<p id="library-feedback-status" class="coach-status info" role="status"></p><div id="library-feedback-content"></div>');
-  renderLibraryFeedback();
-}
-
-export function setLibraryFeedbackFocus(focus) {
-  if (libraryFeedback.busy || !Object.hasOwn(libraryFocuses, focus)) return;
-  libraryFeedback.focus = focus;
-  libraryFeedback.error = '';
-  renderLibraryFeedback();
-  $('#library-feedback-focus')?.focus({ preventScroll:true });
-}
-
-export function copyLibraryPrompt() { return copyText(makeLibraryFeedbackPrompt(state.app.sessions, libraryFeedback.focus), 'Prompt copied.'); }
-export function copyLibraryFeedback() { return copyText(libraryFeedback.reports.get(libraryFeedback.focus).text, 'Feedback copied.'); }
-
-export async function generateLibraryFeedback() {
-  const provider = prefs.provider;
-  const sessions = savedTranscripts(state.app.sessions);
-  if (libraryFeedback.busy || !sessions.length || !['ollama', 'openai'].includes(provider)) return;
-  const focus = libraryFeedback.focus;
-  const model = feedbackModel(provider);
-  libraryFeedback.busy = true;
-  libraryFeedback.error = '';
-  renderLibraryFeedback();
-  try {
-    const text = await reviewLibraryTranscripts(sessions, prompt => requestFeedback(prompt, provider, model), status => {
-      libraryFeedback.status = status;
-      updateLibraryFeedbackStatus();
-    }, focus);
-    libraryFeedback.reports.set(focus, { text, reviewed:sessions.length });
-  } catch (error) {
-    libraryFeedback.error = error.message;
-  } finally {
-    libraryFeedback.busy = false;
-    libraryFeedback.status = '';
-    renderLibraryFeedback();
-    if ($('#dialog').open && !libraryFeedback.error) $('#library-feedback-result')?.focus();
-  }
 }

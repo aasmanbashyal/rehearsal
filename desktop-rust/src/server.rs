@@ -65,6 +65,7 @@ pub(crate) enum Transport {
 
 pub struct Studio {
     sessions: Sessions,
+    feedback_reports: PathBuf,
     topics: custom_topics::TopicLibrary,
     credentials: crate::credentials::OpenAiCredentials,
     media: Media,
@@ -119,6 +120,7 @@ pub(crate) async fn open(
         "media": "/assets/example.mp3", "sample": true
     }).as_object().unwrap().clone());
     Ok(Arc::new(Studio {
+        feedback_reports: settings.with_file_name("feedback-reports"),
         credentials: crate::credentials::OpenAiCredentials::new(&settings),
         topics: custom_topics::TopicLibrary::open(settings.with_file_name("custom-topics.json"))?,
         sessions: Sessions::open(sessions, Some(settings)),
@@ -309,6 +311,9 @@ async fn dispatch(studio: &Arc<Studio>, req: Request) -> Result<Response> {
     if path == "/api/recordings" || path.starts_with("/api/recordings/") {
         return recordings::route(studio, req, &path).await;
     }
+    if path == "/api/feedback/reports" || path.starts_with("/api/feedback/reports/") {
+        return feedback_reports::route(&studio.feedback_reports, req, &path).await;
+    }
     if let Some(suffix) = path.strip_prefix("/api/sessions/") {
         let (id, action) = suffix.split_once('/').unwrap_or((suffix, ""));
         if let Some(id) = Uuid::parse_str(id).ok().map(|id| id.to_string()) {
@@ -361,6 +366,8 @@ async fn dispatch(studio: &Arc<Studio>, req: Request) -> Result<Response> {
 
 #[path = "recordings.rs"]
 mod recordings;
+#[path = "feedback_reports.rs"]
+mod feedback_reports;
 #[path = "custom_topics.rs"]
 mod custom_topics;
 
@@ -1123,6 +1130,7 @@ fn embedded(path: &str) -> Option<&'static [u8]> {
         "capture-options.js" => file!("capture-options.js"),
         "events.js" => file!("events.js"),
         "feedback.js" => file!("feedback.js"),
+        "speaking-patterns.js" => file!("speaking-patterns.js"),
         "library.js" => file!("library.js"),
         "models.js" => file!("models.js"),
         "models-view.js" => file!("models-view.js"),

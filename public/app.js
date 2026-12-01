@@ -19,16 +19,17 @@ import { createModelManager } from './models.js';
 import { bindEvents } from './events.js';
 import { offerTranscriptionSetup } from './models-view.js';
 import { watchTranscription } from './transcription-status.js';
+import { createSpeakingPatterns } from './speaking-patterns.js';
 
 const workspaceLinks = document.querySelectorAll('.main-nav a');
 
-const viewNames = { studio:'Recorder', topics:'Cue cards', teleprompter:'Teleprompter', review:'Review', library:'Sessions', settings:'Settings' };
+const viewNames = { studio:'Recorder', topics:'Cue cards', teleprompter:'Teleprompter', review:'Review', library:'Sessions', 'speaking-patterns':'Speaking patterns', settings:'Settings' };
 
 function updateChrome() {
   document.title = `Rehearsal · ${viewNames[state.view]}`;
   for (const link of workspaceLinks) {
     if (link.dataset.view === state.view) link.setAttribute('aria-current', 'page');
-    else if (state.view === 'review' && link.dataset.view === 'library') link.setAttribute('aria-current', 'location');
+    else if (['review', 'speaking-patterns'].includes(state.view) && link.dataset.view === 'library') link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
     link.setAttribute('aria-disabled', String(state.phase !== 'idle'));
   }
@@ -119,12 +120,13 @@ function render(next = state.view || 'studio') {
   if (next !== 'topics') resetPreparation();
   state.view = next;
   updateChrome();
-  const pages = { studio: studioHTML, topics: topicsHTML, teleprompter: teleprompterPageHTML, review: reviewHTML, library: libraryHTML, settings: settingsHTML };
+  const pages = { studio: studioHTML, topics: topicsHTML, teleprompter: teleprompterPageHTML, review: reviewHTML, library: libraryHTML, 'speaking-patterns': speakingPatterns.html, settings: settingsHTML };
   const main = $('#main');
   main.dataset.view = next;
   main.innerHTML = pages[next]();
   if (next === 'review') bindPlayer(position, resume);
   if (next === 'settings') fillSettingsFields();
+  if (next === 'speaking-patterns') void speakingPatterns.open();
   if (next === 'topics') {
     $('#target').value = String(targetSeconds());
     drawTopic();
@@ -175,7 +177,7 @@ async function refreshAfterTranscription() {
     const updated = state.app.sessions.find(s => s.id === state.active?.id);
     if (updated) { state.active = updated; refreshTranscript(); }
     else go('library');
-  } else if (state.view === 'library' && state.phase === 'idle') render();
+  } else if (['library', 'speaking-patterns'].includes(state.view) && state.phase === 'idle') render();
   return state.app.running;
 }
 
@@ -183,7 +185,8 @@ for (const link of workspaceLinks) link.insertAdjacentHTML('afterbegin', icon(li
 initializeAppearance();
 const { record, persist, retryPending, recover, runTranscription, syncPreview } = createRecorder({ renderCapture, openSession, go });
 const { applyModelState } = createModelManager({ updateChrome });
-bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview });
+const speakingPatterns = createSpeakingPatterns(go);
+bindEvents({ go, render, renderCapture, showRoute, newTake, openSession, record, persist, retryPending, recover, runTranscription, applyModelState, syncPreview, speakingPatterns });
 
 (async()=>{
   try {

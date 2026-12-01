@@ -110,7 +110,7 @@ function libraryHTML() {
   const content = calendar ? calendarHTML(sessions, params) : sessionList(sessions, filter ? 'No matching sessions' : 'No sessions yet', filter ? 'Choose another tag to see more takes.' : 'Record or import a take to save it here.');
   const select = state.visibleSessionIds.length ? button(null, state.selectingSessions ? 'Done' : 'Select', 'toggle-session-selection', 'secondary', `aria-pressed="${state.selectingSessions}"`) : '';
   return `${heading('Sessions', '', `<div class="header-actions library-heading-actions">
-      ${button('spark', 'Speaking patterns', 'library-feedback', 'secondary')}
+      ${button('spark', 'Speaking patterns', 'speaking-patterns', 'secondary')}
       ${button('upload', 'Import audio or video', 'import', 'secondary')}
     </div>`)}
     <div class="library-toolbar"><div class="view-options" role="group" aria-label="Session view">

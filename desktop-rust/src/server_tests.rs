@@ -90,6 +90,7 @@ async fn media_and_delete_requests_can_finish_while_another_take_is_locked() {
     let client = reqwest::Client::new();
     let studio = Arc::new(Studio {
         sessions: Sessions::new(root.0.clone()),
+        feedback_reports: root.0.join("feedback-reports"),
         credentials: crate::credentials::OpenAiCredentials::new(&root.0),
         topics: custom_topics::TopicLibrary::open(root.0.join("custom-topics.json")).unwrap(),
         media: Media::new(&root.0),

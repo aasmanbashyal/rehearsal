@@ -388,35 +388,66 @@ try {
   await button('Save tags');
   await page.getByRole('link', { name:'Show this take on the calendar' }).click();
   await button('Speaking patterns');
-  const libraryDialog = page.getByRole('dialog', { name:'Speaking patterns' });
-  await libraryDialog.getByText('Review 1 saved transcript for patterns in your spoken English.').waitFor();
-  const focusPicker = libraryDialog.getByLabel('Review focus');
+  const patternsPage = page.locator('main[data-view="speaking-patterns"]');
+  await patternsPage.getByText('1 transcript available for review').waitFor();
+  const focusPicker = patternsPage.getByLabel('Review focus');
   assert.equal(await focusPicker.inputValue(), 'common');
   await focusPicker.selectOption('grammar');
-  const libraryReview = '## Grammar patterns\nKeep verbs in the past tense.\n## Corrected examples\nI tried a different approach.\n## What to practise\nDescribe yesterday in three sentences.';
+  const libraryReview = '## Grammar patterns\nKeep verbs in the past tense.\n## Corrected examples\n> I tried a different approach.\n## What to practise\nDescribe yesterday in three sentences.';
   await page.evaluate(({ libraryReview, openingTitle }) => {
     const original = window.fetch;
-    window.fetch = (url, options) => {
-      if (String(url) !== '/api/feedback') return original.call(window, url, options);
-      window.fetch = original;
-      const body = JSON.parse(options.body);
-      if (body.provider !== 'ollama' || !body.prompt.includes(`${openingTitle} [00:00]\nLast week`) || !body.prompt.includes('## Grammar patterns')) {
-        throw new Error('Wrong Speaking patterns prompt.');
+    window.fetch = async (url, options) => {
+      if (String(url) === '/api/feedback') {
+        const body = JSON.parse(options.body);
+        if (body.provider !== 'ollama' || !body.prompt.includes(`${openingTitle} [00:00]\nLast week`) || !body.prompt.includes('## Grammar patterns')) {
+          throw new Error('Wrong Speaking patterns prompt.');
+        }
+        return Response.json({ text:libraryReview });
       }
-      return Promise.resolve(Response.json({ text:libraryReview }));
+      const response = await original.call(window, url, options);
+      if (String(url).startsWith('/api/feedback/reports/') && options?.method === 'PUT' && response.ok) {
+        window.fetch = original;
+        return Response.json({ error:'Save acknowledgment was interrupted.' }, { status:503 });
+      }
+      return response;
     };
-    Object.defineProperty(navigator.clipboard, 'writeText', { configurable:true, value:async text => { window.copiedText = text; } });
   }, { libraryReview, openingTitle });
-  await button('Generate feedback');
-  await libraryDialog.getByRole('heading', { name:'What to practise' }).waitFor();
-  await focusPicker.selectOption('structure');
-  assert.equal(await libraryDialog.getByRole('article').count(), 0);
-  await focusPicker.selectOption('grammar');
-  await libraryDialog.getByRole('heading', { name:'Grammar patterns' }).waitFor();
-  await button('Copy feedback');
+  await button('Generate review');
+  const reader = patternsPage.getByRole('article');
+  await reader.getByRole('heading', { name:'What to practise' }).waitFor();
+  await button('Retry save');
+  await patternsPage.getByRole('button', { name:'Retry save' }).waitFor({ state:'hidden' });
+  const history = patternsPage.getByRole('complementary', { name:'Review history' });
+  await history.getByRole('link', { name:/Grammar/ }).waitFor();
+  await page.reload();
+  await reader.getByRole('heading', { name:'Grammar patterns' }).waitFor();
+  assert.equal(await history.getByRole('link').count(), 1);
+  assert.equal(await reader.locator('blockquote').textContent(), 'I tried a different approach.');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable:true, value:async text => { window.copiedText = text; } });
+  });
+  await button('Copy report');
   assert.equal(await page.evaluate(() => window.copiedText), libraryReview);
-  await libraryDialog.screenshot({ path:join(output, 'library-feedback.png') });
-  await button('Close dialog');
+  await patternsPage.getByRole('link', { name:'Feedback settings' }).click();
+  await page.locator('#provider').selectOption('copy');
+  await button('Save feedback settings');
+  await page.goBack();
+  await focusPicker.selectOption('structure');
+  await button('Paste feedback');
+  await page.getByRole('textbox', { name:'Feedback', exact:true }).fill('## Spoken rewrites\nLead with the point.');
+  await button('Save review');
+  await reader.getByRole('heading', { name:'Spoken rewrites' }).waitFor();
+  assert.equal(await history.getByRole('link').count(), 2);
+  await history.getByRole('link', { name:/Grammar/ }).click();
+  await reader.getByRole('heading', { name:'Grammar patterns' }).waitFor();
+  await patternsPage.screenshot({ path:join(output, 'speaking-patterns.png') });
+  if (!desktop) {
+    const size = page.viewportSize();
+    await page.setViewportSize({ width:390, height:844 });
+    assert.ok(await patternsPage.evaluate(main => main.scrollWidth <= main.clientWidth));
+    await page.setViewportSize(size);
+  }
+  await patternsPage.getByRole('link', { name:'Back to sessions' }).click();
   await page.getByRole('button', { name:new RegExp(openingTitle) }).click();
   await page.locator('.take-menu summary').click(); await button('Rename');
   await page.getByLabel('Name', { exact:true }).fill('UI regression take'); await button('Save name');

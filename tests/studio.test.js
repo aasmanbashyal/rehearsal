@@ -208,6 +208,26 @@ test('reports transcription status without a session library payload', async () 
   expect((await request('/api/transcription', { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
 });
 
+test('saved speaking reviews survive restart without overwriting an earlier report', async () => {
+  const id = crypto.randomUUID();
+  const path = `/api/feedback/reports/${id}`;
+  const draft = { focus:'grammar', transcriptCount:2, text:'## Grammar patterns\nKeep the tense consistent.' };
+  const created = await json(path, 'PUT', draft);
+  expect(created.status).toBe(200);
+  const report = await created.json();
+  expect(report).toMatchObject({ ...draft, id });
+  expect(await (await json(path, 'PUT', draft)).json()).toEqual(report);
+  expect((await json(path, 'PUT', { ...draft, text:'Different feedback.' })).status).toBe(409);
+  const pastedId = crypto.randomUUID();
+  expect((await json(`/api/feedback/reports/${pastedId}`, 'PUT', { focus:'structure', text:'Lead with the main point.' })).status).toBe(200);
+  await server.stop(true);
+  server = await startServer();
+  const { reports } = await (await request('/api/feedback/reports')).json();
+  expect(reports.map(entry => entry.id)).toEqual([pastedId, id]);
+  expect(reports[1]).not.toHaveProperty('text');
+  expect(await (await request(path)).json()).toEqual(report);
+});
+
 test('keeps an OpenAI credential across restarts and returns only its status', async () => {
   const path = '/api/credentials/openai';
   const status = async () => (await request(path)).json();
