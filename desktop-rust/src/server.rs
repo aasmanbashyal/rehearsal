@@ -206,7 +206,7 @@ async fn dispatch(studio: &Arc<Studio>, req: Request) -> Result<Response> {
             // Read this before listing to avoid reporting an idle worker with
             // metadata read just before that worker saved its transcript.
             let running = studio.running.lock().unwrap().clone();
-            let sessions = studio.sessions.list().await?;
+            let sessions = studio.list_sessions().await?;
             let running = studio.running.lock().unwrap().clone().or(running);
             let mut status = studio.models.status();
             status["ffmpegReady"] = (cfg!(feature = "full-media") && studio.media.ready()).into();
@@ -276,7 +276,7 @@ async fn dispatch(studio: &Arc<Studio>, req: Request) -> Result<Response> {
             let _commit = studio.sessions.commit.lock().await;
             let storage = studio.sessions.configure(Path::new(folder), keep)
                 .map_err(|err| error(400, err.to_string()))?;
-            return ok(json!({ "storage": storage.preferences(), "sessions": studio.sessions.list().await? }));
+            return ok(json!({ "storage": storage.preferences(), "sessions": studio.list_sessions().await? }));
         }
         _ => {}
     }
@@ -364,6 +364,10 @@ mod custom_topics;
 mod tests;
 
 impl Studio {
+    async fn list_sessions(&self) -> Result<Vec<Value>> {
+        Ok(self.sessions.list().await?.into_iter().map(session_with_title).collect())
+    }
+
     async fn read<T: DeserializeOwned>(&self, id: &str) -> Result<T> {
         self.sessions
             .read(id)
@@ -476,7 +480,7 @@ impl Studio {
         let mut value = json!({
             "id": id, "title": title(details.title.as_deref(), kind), "kind": kind, "duration": duration,
             "file": if storage.is_some() { compact } else { &name }, "mime": mime, "media": format!("/api/sessions/{id}/media"),
-            "createdAt": created, "segments": [],
+            "createdAt": created, "segments": [], "autoTitle": true,
         });
         if indexed { value["indexed"] = true.into(); }
         if let Some(script) = script { value["script"] = script.into(); }
@@ -526,6 +530,7 @@ impl Studio {
         if let Some(name) = request["title"].as_str() {
             session["title"] =
                 title(Some(name), session["kind"].as_str().unwrap_or_default()).into();
+            session["autoTitle"] = false.into();
         } else if let Some(feedback) = request["feedback"]
             .as_str()
             .filter(|text| text.encode_utf16().count() <= 50_000)
@@ -561,7 +566,7 @@ impl Studio {
         } else {
             return Err(error(400, "Nothing to update."));
         }
-        self.sessions.save(id, session, guard).await
+        self.sessions.save(id, session, guard).await.map(session_with_title)
     }
 
     async fn playback(
@@ -695,7 +700,7 @@ impl Studio {
             current["transcriptDone"] = true.into();
             current["feedback"] = Value::Null;
             current.as_object_mut().unwrap().remove("feedbackPrompt");
-            self.sessions.save(id, current, guard).await
+            self.sessions.save(id, current, guard).await.map(session_with_title)
         }
         .await;
         let _ = fs::remove_file(pcm).await;
@@ -882,6 +887,32 @@ fn title(value: Option<&str>, kind: &str) -> String {
         None if kind == "video" => "Video practice".into(),
         None => "Voice practice".into(),
     }
+}
+
+fn session_with_title(mut session: Value) -> Value {
+    // Older takes only identify their title as automatic when it matches a built-in default.
+    let automatic = session["autoTitle"].as_bool().unwrap_or_else(|| {
+        matches!(session["title"].as_str(), Some(
+            "Voice practice" | "Camera practice" | "Video practice" | "Screen practice"
+            | "Screen + camera practice" | "Scripted practice"
+        ))
+    });
+    if automatic && let Some(rows) = session["segments"].as_array() {
+        let mut words = rows.iter().filter_map(|row| row["text"].as_str())
+            .flat_map(str::split_whitespace)
+            .filter(|word| word.chars().any(char::is_alphanumeric));
+        let opening = words.by_ref().take(6).collect::<Vec<_>>().join(" ");
+        if !opening.is_empty() {
+            let mut chars = opening.chars();
+            let mut name: String = chars.by_ref().take(59).collect();
+            if chars.next().is_some() || words.next().is_some() {
+                name.truncate(name.trim_end().len());
+                name.push('…');
+            }
+            session["title"] = name.into();
+        }
+    }
+    session
 }
 
 fn environment_key() -> Option<String> {

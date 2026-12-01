@@ -310,6 +310,8 @@ try {
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file,'utf8')), segments:example.segments,
     transcriptDone:true, script:'Hello everyone. Last week I tried a small experiment. This passage was skipped.' }));
   await page.reload(); await page.locator('.segment').first().waitFor();
+  const openingTitle = 'Last week, I tried a small…';
+  await page.getByRole('heading', { name:openingTitle, exact:true }).waitFor();
   await page.getByPlaceholder('Find a phrase').fill('no-such-phrase-923');
   assert.ok(await page.locator('#no-matches').isVisible());
   await page.getByPlaceholder('Find a phrase').fill('');
@@ -385,7 +387,30 @@ try {
   await button('Edit tags'); await page.getByLabel('Tags', { exact:true }).fill('UI check, Presentation');
   await button('Save tags');
   await page.getByRole('link', { name:'Show this take on the calendar' }).click();
-  await page.getByRole('button', { name:/example/ }).click();
+  await button('Library feedback');
+  const libraryDialog = page.getByRole('dialog', { name:'Library feedback' });
+  await libraryDialog.getByText('Review 1 saved transcript for patterns in your spoken English.').waitFor();
+  const libraryReview = '## Sentence structure\nPut the main point first.\n## Fluency\nReplace “um” with a pause.\n## Grammar\nKeep verbs in the past tense.\n## What to practise\nExplain the project in three sentences.';
+  await page.evaluate(({ libraryReview, openingTitle }) => {
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url) !== '/api/feedback') return original.call(window, url, options);
+      window.fetch = original;
+      const body = JSON.parse(options.body);
+      if (body.provider !== 'ollama' || !body.prompt.includes(`${openingTitle} [00:00]\nLast week`)) {
+        throw new Error('Wrong library feedback prompt.');
+      }
+      return Promise.resolve(Response.json({ text:libraryReview }));
+    };
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable:true, value:async text => { window.copiedText = text; } });
+  }, { libraryReview, openingTitle });
+  await button('Generate feedback');
+  await libraryDialog.getByRole('heading', { name:'What to practise' }).waitFor();
+  await button('Copy feedback');
+  assert.equal(await page.evaluate(() => window.copiedText), libraryReview);
+  await libraryDialog.screenshot({ path:join(output, 'library-feedback.png') });
+  await button('Close dialog');
+  await page.getByRole('button', { name:new RegExp(openingTitle) }).click();
   await page.locator('.take-menu summary').click(); await button('Rename');
   await page.getByLabel('Name', { exact:true }).fill('UI regression take'); await button('Save name');
   await page.getByRole('heading', { name:'UI regression take', exact:true }).waitFor();

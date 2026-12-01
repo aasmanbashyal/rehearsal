@@ -325,6 +325,7 @@ test('saves voice and video, transcribes installed models, and keeps session edi
   const cueId = cueCards[1].id;
   const saved=await importMedia(sample, false, undefined, script, cueId);
   expect(saved.kind).toBe('audio');
+  expect(saved.title).toBe('Practice fixture');
   expect(saved.script).toBe(script);
   expect(saved.cueId).toBe(cueId);
   expect(saved.duration).toBeGreaterThan(30);
@@ -339,6 +340,12 @@ test('saves voice and video, transcribes installed models, and keeps session edi
     if(!result.ok) throw new Error(`${model.name}: ${JSON.stringify(transcript)}`);
     expect(transcript.modelId).toBe(model.id);
     expect(transcript.script).toBe(script);
+    const opening = transcript.segments.map(s=>s.text).join(' ').trim().split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).slice(0, 4).join(' ');
+    expect(transcript.title.startsWith(opening)).toBe(true);
+    const listed = (await (await request('/api/state')).json()).sessions.find(take => take.id === saved.id);
+    expect(listed.title).toBe(transcript.title);
+    const patched = await json(sessionPath, 'PATCH', { tags:['Work practice', 'Warm-up'] });
+    expect((await patched.json()).title).toBe(transcript.title);
     expect(transcript.segments.map(s=>s.text).join(' ')).toMatch(/without looking at my notes/i);
     expect(transcript.segments.some(s=>s.start>20)).toBe(true);
     expect(transcript.segments.every(s=>s.start>=0 && s.end>s.start && s.end<=saved.duration)).toBe(true);

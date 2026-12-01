@@ -12,7 +12,7 @@ The local `/api/credentials/openai` endpoint accepts `PUT` with a `key` to save 
 
 `PATCH /api/sessions/:id` applies one edit category per request, in order: title, feedback, or tags/cue card. Send those edits separately. `DELETE /api/sessions/:id` deletes a saved take. `/media` supports ranges and `?download`; `POST /transcribe` saves results even if the requesting browser disconnects. Only one transcription runs at a time.
 
-Each UUID directory contains `session.json` and `recording.<ext>` or `recording-small.webm`. JSON is the source of truth. It includes `id`, `title`, `kind`, `duration`, `file`, `mime`, `media`, `createdAt`, and `segments`. Optional fields include script, cueId, tags, captureMode, indexed, storage, modelId, transcriptDone, and feedback. Existing sessions and configured storage folders remain compatible. Metadata edits are atomic; finalization flushes media and metadata before deleting capture chunks.
+Each UUID directory contains `session.json` and `recording.<ext>` or `recording-small.webm`. JSON is the source of truth. It includes `id`, `title`, `kind`, `duration`, `file`, `mime`, `media`, `createdAt`, and `segments`. Optional fields include autoTitle, script, cueId, tags, captureMode, indexed, storage, modelId, transcriptDone, and feedback. For automatic titles, the API uses up to six opening transcript words and falls back to the stored title. A title edit opts that take out of automatic naming. Existing sessions and configured storage folders remain compatible. Metadata edits are atomic; finalization flushes media and metadata before deleting capture chunks.
 
 ## Recording during capture
 

@@ -531,6 +531,7 @@ main[data-view='teleprompter'] { padding-top: 26px; padding-bottom: 16px; }
 .row-text small, .session-row time { color: var(--muted); font-size: 13px; }
 .session-row time { grid-area: duration; }
 .session-row > i { grid-area: arrow; }
+.library-heading-actions { flex-wrap: wrap; }
 .library-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .library-toolbar { margin-bottom: 14px; }
 .library-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }

@@ -48,7 +48,7 @@ async fn dispatch(studio: &Arc<Studio>, req: Request, path: &str) -> Result<Resp
     let folder = studio.sessions.folder(&id);
     if action == "finish" && req.method() == Method::POST {
         if let Some(session) = studio.sessions.read::<Value>(&id).await? {
-            return Ok(respond(StatusCode::OK, session));
+            return Ok(respond(StatusCode::OK, session_with_title(session)));
         }
     }
     let recording = read(&folder).await?;

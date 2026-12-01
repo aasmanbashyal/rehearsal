@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { feedbackContent, makePrompt } from '../public/feedback.js';
+import { feedbackContent, makeLibraryFeedbackPrompt, makePrompt, reviewLibraryTranscripts } from '../public/feedback.js';
 import { readTopicList } from '../public/cue-cards.js';
 
 test('reads plain text, single-column CSV and named CSV columns with escaped quotes', () => {
@@ -20,4 +20,52 @@ test('renders old and new feedback as safe text with playable timestamps', () =>
   expect(feedbackContent('Old feedback', 2)).toBe('<p>Old feedback</p>');
   expect(makePrompt({ title:'Example', duration:7, segments:[{ start:3, text:'My example.' }] }, 'Focus on the ending.'))
     .toContain('[00:03] My example.');
+});
+
+test('library feedback uses saved speech and source timestamps across all takes', async () => {
+  const sessions = [
+    { title:'Morning take', segments:[{ start:3, text:'I has an idea.' }] },
+    { title:'Evening take', segments:[{ start:12, text:'We, um, changed the plan.' }] },
+    { title:'Empty take', segments:[{ start:0, text:'  ' }] },
+    { title:'Bundled example', sample:true, segments:[{ start:0, text:'Example speech.' }] },
+  ];
+  const prompt = makeLibraryFeedbackPrompt(sessions);
+  expect(prompt).toContain('Morning take [00:03]\nI has an idea.');
+  expect(prompt).toContain('Evening take [00:12]\nWe, um, changed the plan.');
+  expect(prompt).not.toContain('Empty take');
+  expect(prompt).not.toContain('Bundled example');
+  for (const heading of ['Sentence structure', 'Fluency', 'Grammar', 'What to practise']) {
+    expect(prompt).toContain(`## ${heading}`);
+  }
+  const progress = [];
+  const result = await reviewLibraryTranscripts(sessions, async request => {
+    expect(request).toBe(prompt);
+    return '## Grammar\nUse “I have” [00:03].';
+  }, message => progress.push(message));
+  expect(progress).toHaveLength(1);
+  expect(feedbackContent(result)).toContain('Use “I have” [00:03].');
+  expect(feedbackContent(result)).not.toContain('coach-jump');
+});
+
+test('library feedback sends every transcript batch and combines the evidence', async () => {
+  const sessions = Array.from({ length:8 }, (_, index) => ({
+    title:`Session ${index + 1}`, segments:[{ start:0, text:`opening-${index} ${'🙂'.repeat(2650)} ending-${index}` }],
+  }));
+  const raw = [], progress = [];
+  let reduction = false;
+  const result = await reviewLibraryTranscripts(sessions, async prompt => {
+    expect(prompt.length).toBeLessThan(7000);
+    if (prompt.startsWith('Collect brief coaching evidence from the saved transcripts')) raw.push(prompt);
+    if (prompt.startsWith('Collect brief coaching evidence from the coaching notes')) reduction = true;
+    const markers = prompt.match(/(?:opening|ending)-\d+/g) || [];
+    return prompt.includes('Evidence collected from all saved transcripts:') ? markers.join(' ') : `${markers.join(' ')} ${'note '.repeat(300)}`;
+  }, message => progress.push(message));
+  expect(raw.length).toBeGreaterThan(1);
+  expect(reduction).toBe(true);
+  expect(raw.join('').match(/🙂/gu)).toHaveLength(8 * 2650);
+  for (let index = 0; index < sessions.length; index++) {
+    expect(result).toContain(`opening-${index}`);
+    expect(result).toContain(`ending-${index}`);
+  }
+  expect(progress.at(-1)).toContain('Combining feedback');
 });

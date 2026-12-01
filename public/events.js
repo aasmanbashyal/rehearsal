@@ -11,7 +11,7 @@ import { prefs, replacePreferences, savePrefs } from './preferences.js';
 import { maxBackupBytes, parsePreferencesBackup, serializePreferencesBackup } from './preferences-backup.js';
 import { collectPracticeItems, countScriptWords, scriptMaxWords } from './script-review.js';
 import { api } from './api.js';
-import { copyFeedback, copyPrompt, promptDefault, sendFeedback } from './feedback.js';
+import { copyFeedback, copyLibraryFeedback, copyLibraryPrompt, copyPrompt, generateLibraryFeedback, openLibraryFeedback, promptDefault, sendFeedback } from './feedback.js';
 import { accentOptions, accentPreference, applyAppearance, themeOptions } from './appearance.js';
 import { importTopics, loadKeyStatus, removeSavedKey, saveFeedbackSettings, showSettingsFields } from './settings.js';
 
@@ -254,6 +254,10 @@ function bindEvents({ go, render, renderCapture, showRoute, newTake, openSession
     'send-feedback':()=>sendFeedback(),
     'retry-feedback-save':()=>sendFeedback(true),
     'coach-jump':b=>playAt(Number(b.dataset.seconds)),
+    'library-feedback':openLibraryFeedback,
+    'generate-library-feedback':generateLibraryFeedback,
+    'copy-library-prompt':copyLibraryPrompt,
+    'copy-library-feedback':copyLibraryFeedback,
   };
   window.addEventListener('rehearse-folder', event => {
     const field = $('#recording-folder');
