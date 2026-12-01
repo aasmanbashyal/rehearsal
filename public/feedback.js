@@ -36,7 +36,8 @@ function timeLink(seconds, label) {
 
 // Keep provider text escaped, including text from reviews saved before headings were requested.
 export function feedbackContent(text, duration = -1) {
-  const inline = line => escape(line).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+  const inline = line => escape(line).replace(/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g, (_, bold, emphasis) =>
+    bold ? `<strong>${bold}</strong>` : `<em>${emphasis}</em>`)
     .replace(/\[(\d{1,3}):([0-5]\d)\]/g, (label, minutes, seconds) => {
       const start = Number(minutes) * 60 + Number(seconds);
       return start <= duration ? timeLink(start, fmt(start)) : label;

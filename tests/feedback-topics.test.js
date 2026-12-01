@@ -18,6 +18,7 @@ test('renders old and new feedback as safe text with playable timestamps', () =>
   expect(html).not.toContain('data-seconds="51"');
   expect(html).toContain('&lt;img src=x&gt; [00:51]</li></ul><p>A plain note.</p>');
   expect(feedbackContent('Old feedback', 2)).toBe('<p>Old feedback</p>');
+  expect(feedbackContent('> Use *the* for a named concept.')).toBe('<blockquote><p>Use <em>the</em> for a named concept.</p></blockquote>');
   expect(makePrompt({ title:'Example', duration:7, segments:[{ start:3, text:'My example.' }] }, 'Focus on the ending.'))
     .toContain('[00:03] My example.');
 });
