@@ -158,12 +158,13 @@ impl Models {
         if download.as_ref().is_some_and(|status| status.stage != "error") {
             bail!("Wait for the download to finish before removing a model.");
         }
+        std::fs::create_dir_all(&self.root)?;
+        let install = open_lock(&self.root, INSTALL_LOCK)?;
+        install.try_lock().context("Wait for the download to finish before removing a model.")?;
         let path = self.file(model);
         if std::fs::symlink_metadata(&path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound) {
             return Ok(());
         }
-        let install = open_lock(&self.root, INSTALL_LOCK)?;
-        install.try_lock().context("Wait for the download to finish before removing a model.")?;
         let transcription = open_lock(&self.root, TRANSCRIPTION_LOCK)?;
         transcription.try_lock().context("Wait for transcription to finish before removing a model.")?;
         if !plain_path(&self.root.join("models"), true) || !plain_path(&path, false) {
@@ -436,6 +437,9 @@ mod install_tests {
         let mut keep = entries.remove(0);
         remove.size = 4;
         keep.size = 4;
+        let first_download = lock_install(root.path()).await?;
+        assert!(models.remove(&remove).unwrap_err().to_string().contains("download"));
+        drop(first_download);
         std::fs::create_dir(root.path().join("models"))?;
         std::fs::write(models.file(&remove), b"data")?;
         std::fs::write(models.file(&keep), b"keep")?;
