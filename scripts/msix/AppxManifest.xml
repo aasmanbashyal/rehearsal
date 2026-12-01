@@ -4,7 +4,7 @@
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap rescap">
   <Identity Name="Aasman.Rehearsal" Publisher="CN=C30458A2-0746-4609-8378-0B9A9FEAC205"
-            Version="1.3.0.0" ProcessorArchitecture="x64" />
+            Version="1.4.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Rehearsal</DisplayName>
     <PublisherDisplayName>Aasman</PublisherDisplayName>
